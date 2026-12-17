@@ -1,0 +1,49 @@
+import express from "express";
+import cors from "cors";
+import { toNodeHandler } from "better-auth/node";
+import healthRoutes from "./routes/health.js";
+import { createUserRoutes } from "./routes/users.js";
+
+export function createApp({ auth = null, db = null } = {}) {
+  const app = express();
+
+  const allowedOrigins = (process.env.CLIENT_URLS || "http://localhost:3000")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  app.use(
+    cors({
+      origin(origin, callback) {
+        if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+        return callback(new Error(`Origin ${origin} is not allowed by CORS`));
+      },
+      credentials: true,
+    }),
+  );
+
+  // BetterAuth must be mounted before the JSON body parser (it reads the raw stream).
+  if (auth) {
+    app.all("/api/auth/*splat", toNodeHandler(auth));
+  }
+
+  app.use(express.json());
+
+  app.use("/api/health", healthRoutes);
+  if (auth && db) {
+    app.use("/api", createUserRoutes(db));
+  }
+
+  // Unknown API routes return JSON 404 (client handles page-level 404s).
+  app.use((req, res) => {
+    res.status(404).json({ message: `Route not found: ${req.method} ${req.originalUrl}` });
+  });
+
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, _req, res, _next) => {
+    console.error(err);
+    res.status(err.status || 500).json({ message: err.message || "Internal server error" });
+  });
+
+  return app;
+}

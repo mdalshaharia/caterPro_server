@@ -21,6 +21,10 @@ export function getDB() {
   return db;
 }
 
+export function getClient() {
+  return client;
+}
+
 export async function pingDB() {
   if (!db) return false;
   try {

@@ -5,12 +5,20 @@
   "type": "module",
   "scripts": {
     "dev": "node --watch src/index.js",
-    "start": "node src/index.js"
+    "start": "node src/index.js",
+    "seed:admin": "node scripts/seed-admin.js",
+    "test": "node test/auth.smoke.mjs"
   },
   "dependencies": {
+    "better-auth": "^1.7.30",
     "cors": "^2.8.5",
     "dotenv": "^17.2.0",
     "express": "^5.1.0",
-    "mongodb": "^7.10.1"
+    "jose": "^6.3.1",
+    "mongodb": "^7.10.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^12.0.0"
   }
 }
