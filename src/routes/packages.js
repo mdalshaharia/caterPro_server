@@ -199,6 +199,68 @@ export function createPackageRoutes(db) {
     }
   });
 
+  // Admin: all packages incl. inactive, with search/filters (management UI).
+  router.get("/admin/packages", verifyAuth(db), requireRole("admin"), async (req, res, next) => {
+    try {
+      const { search = "", categoryId = "", managerId = "", isActive = "" } = req.query;
+      const filter = {};
+      if (search) filter.name = new RegExp(escapeRegExp(String(search)), "i");
+      if (categoryId) {
+        if (!ObjectId.isValid(categoryId)) return res.status(400).json({ message: "categoryId must be a valid id" });
+        filter.categoryId = new ObjectId(categoryId);
+      }
+      if (managerId) filter.managerId = String(managerId);
+      if (isActive === "true") filter.isActive = { $ne: false };
+      else if (isActive === "false") filter.isActive = false;
+      else if (isActive !== "") return res.status(400).json({ message: "isActive must be true or false" });
+
+      const { page, limit } = parsePagination(req);
+      const total = await db.collection("packages").countDocuments(filter);
+      const packages = await db
+        .collection("packages")
+        .find(filter)
+        .sort({ updatedAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .toArray();
+      const enriched = await Promise.all(
+        packages.map(async (pkg) => {
+          const [category, manager] = await Promise.all([
+            db.collection("categories").findOne({ _id: pkg.categoryId }),
+            findUserById(db, pkg.managerId),
+          ]);
+          return {
+            ...serializePackage(pkg),
+            categoryName: category?.name ?? null,
+            managerName: manager?.name ?? null,
+            managerBusinessName: manager?.businessName ?? null,
+          };
+        }),
+      );
+      return res.json({ packages: enriched, total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // Admin: toggle package visibility.
+  router.patch("/admin/packages/:id/visibility", verifyAuth(db), requireRole("admin"), async (req, res, next) => {
+    try {
+      const schema = z.object({ isActive: z.boolean() }).strict();
+      const result = schema.safeParse(req.body ?? {});
+      if (!result.success) return res.status(400).json({ message: "isActive must be a boolean" });
+      const pkg = await findPackageById(db, req.params.id);
+      if (!pkg) return res.status(404).json({ message: "Package not found" });
+      await db
+        .collection("packages")
+        .updateOne({ _id: pkg._id }, { $set: { isActive: result.data.isActive, updatedAt: new Date() } });
+      const updated = await db.collection("packages").findOne({ _id: pkg._id });
+      return res.json({ package: serializePackage(updated) });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
   // Manager: create own package (menu items embedded).
   router.post("/packages", ...managerOnly, async (req, res, next) => {
     try {

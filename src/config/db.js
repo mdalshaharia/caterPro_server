@@ -24,6 +24,8 @@ export async function connectDB() {
     db.collection("payments").createIndex({ bookingId: 1, status: 1 }),
     db.collection("payments").createIndex({ managerId: 1, status: 1 }),
     db.collection("payments").createIndex({ customerId: 1 }),
+    db.collection("reviews").createIndex({ bookingId: 1 }, { unique: true }),
+    db.collection("reviews").createIndex({ createdAt: -1 }),
     // At most one successful payment per booking, enforced by the database.
     db.collection("payments").createIndex(
       { bookingId: 1 },
