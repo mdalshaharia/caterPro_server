@@ -7,7 +7,8 @@
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
     "seed:admin": "node scripts/seed-admin.js",
-    "test": "node test/auth.smoke.mjs"
+    "test": "node test/auth.smoke.mjs",
+    "test:packages": "node test/packages.smoke.mjs"
   },
   "dependencies": {
     "better-auth": "^1.7.30",
