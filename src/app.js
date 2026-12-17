@@ -9,6 +9,7 @@ import { createBookingRoutes } from "./routes/bookings.js";
 import { createPaymentRoutes } from "./routes/payments.js";
 import { createStatsRoutes } from "./routes/stats.js";
 import { createReviewRoutes } from "./routes/reviews.js";
+import { createAiRoutes } from "./routes/ai.js";
 
 export function createApp({ auth = null, db = null } = {}) {
   const app = express();
@@ -48,6 +49,7 @@ export function createApp({ auth = null, db = null } = {}) {
     app.use("/api", createPaymentRoutes(db));
     app.use("/api", createStatsRoutes(db));
     app.use("/api", createReviewRoutes(db));
+    app.use("/api", createAiRoutes(db));
   }
 
   // Unknown API routes return JSON 404 (client handles page-level 404s).
