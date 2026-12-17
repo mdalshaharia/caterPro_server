@@ -1,0 +1,56 @@
+# CaterPro — Server
+
+Express.js API for CaterPro (catering service management platform): BetterAuth authentication
+with JWT verification, role-based packages/bookings/payments, MongoDB aggregation stats,
+SSLCommerz payments, and a Gemini-powered catering assistant.
+
+## Run locally
+
+```bash
+copy .env.example .env   # then fill in real values (see Environment below)
+npm install
+npm run dev              # http://localhost:5000  (health: /api/health)
+npm run seed:admin       # create/promote the platform admin from ADMIN_* env vars
+```
+
+## Tests (in-memory MongoDB, no external services needed)
+
+```bash
+npm test                # auth + RBAC            (24 checks)
+npm run test:packages   # categories + packages  (23 checks)
+npm run test:bookings   # booking lifecycle      (26 checks)
+npm run test:payments   # SSLCommerz flow        (16 checks, fake gateway)
+npm run test:stats      # stats + reviews + admin(21 checks)
+npm run test:ai         # AI assistant grounding (12 checks, fake Gemini)
+```
+
+## Environment
+
+| Variable | Required | Notes |
+|---|---|---|
+| `PORT` | no (5000) | |
+| `CLIENT_URLS` | yes | Comma-separated allowed browser origins, e.g. `https://your-client.vercel.app` |
+| `MONGODB_URI` | yes | Use a database-scoped URI, e.g. `...mongodb.net:27017/caterpro` |
+| `BETTER_AUTH_SECRET` | yes | 32+ characters |
+| `BETTER_AUTH_URL` | yes | This server’s public URL, e.g. `https://caterpro-server.onrender.com` (JWT issuer + Google callback base) |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | optional | Enables Google sign-in. Authorized redirect URI: `<BETTER_AUTH_URL>/api/auth/callback/google` |
+| `ADMIN_NAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD` | for seeding | Used by `npm run seed:admin` |
+| `SSLCOMMERZ_STORE_ID` / `SSLCOMMERZ_STORE_PASSWORD` / `SSLCOMMERZ_BASE_URL` | for payments | Sandbox: `https://sandbox.sslcommerz.com`; live: `https://securepay.sslcommerz.com`. Until set, payment initiation returns 503 |
+| `GEMINI_API_KEY` / `GEMINI_MODEL` | for AI chat | Until set, `/api/ai/chat` returns 503. Default model `gemini-2.5-flash` |
+
+Never commit real values — `.env` is gitignored; only `.env.example` is tracked.
+
+## API summary
+
+- Auth: `/api/auth/*` (BetterAuth: email/password, Google, JWT via `/api/auth/token` + `/jwks`)
+- Users/profile/admin: `/api/users/me`, `/api/admin/users`
+- Categories/packages: `/api/categories`, `/api/admin/categories`, `/api/packages`, `/api/packages/featured`, `/api/manager/packages`, `/api/admin/packages`
+- Bookings: `/api/bookings`, `/api/bookings/mine`, `/api/manager/bookings`, `/api/admin/bookings`
+- Payments: `/api/payments/initiate/:bookingId`, `/api/payments/success|fail|cancel|ipn`, `/api/manager/payments`, `/api/admin/transactions`
+- Stats/reviews/AI: `/api/stats/customer|manager|admin`, `/api/reviews`, `/api/ai/chat`
+- Protected routes require `Authorization: Bearer <BetterAuth JWT>`; role checks run server-side.
+
+## Stack
+
+Node ≥20, Express 5, better-auth, mongodb (native driver), jose (JWKS verification), zod, cors, dotenv.
+Dev only: mongodb-memory-server (tests).
