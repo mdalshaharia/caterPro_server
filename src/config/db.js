@@ -13,6 +13,14 @@ export async function connectDB() {
   client = new MongoClient(uri);
   await client.connect();
   db = client.db();
+  await Promise.all([
+    db.collection("packages").createIndex({ isActive: 1, createdAt: -1 }),
+    db.collection("packages").createIndex({ managerId: 1 }),
+    db.collection("packages").createIndex({ categoryId: 1 }),
+    db.collection("packages").createIndex({ name: "text" }),
+    db.collection("bookings").createIndex({ customerId: 1, createdAt: -1 }),
+    db.collection("bookings").createIndex({ managerId: 1, status: 1 }),
+  ]);
   console.log("Connected to MongoDB");
   return db;
 }

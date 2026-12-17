@@ -4,6 +4,7 @@ import { toNodeHandler } from "better-auth/node";
 import healthRoutes from "./routes/health.js";
 import { createUserRoutes } from "./routes/users.js";
 import { createCategoryRoutes } from "./routes/categories.js";
+import { createPackageRoutes } from "./routes/packages.js";
 
 export function createApp({ auth = null, db = null } = {}) {
   const app = express();
@@ -36,6 +37,7 @@ export function createApp({ auth = null, db = null } = {}) {
   }
   if (db) {
     app.use("/api", createCategoryRoutes(db));
+    app.use("/api", createPackageRoutes(db));
   }
 
   // Unknown API routes return JSON 404 (client handles page-level 404s).
