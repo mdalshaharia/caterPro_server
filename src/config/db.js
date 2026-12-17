@@ -20,6 +20,15 @@ export async function connectDB() {
     db.collection("packages").createIndex({ name: "text" }),
     db.collection("bookings").createIndex({ customerId: 1, createdAt: -1 }),
     db.collection("bookings").createIndex({ managerId: 1, status: 1 }),
+    db.collection("payments").createIndex({ tranId: 1 }, { unique: true }),
+    db.collection("payments").createIndex({ bookingId: 1, status: 1 }),
+    db.collection("payments").createIndex({ managerId: 1, status: 1 }),
+    db.collection("payments").createIndex({ customerId: 1 }),
+    // At most one successful payment per booking, enforced by the database.
+    db.collection("payments").createIndex(
+      { bookingId: 1 },
+      { unique: true, partialFilterExpression: { status: "paid" } },
+    ),
   ]);
   console.log("Connected to MongoDB");
   return db;

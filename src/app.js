@@ -6,6 +6,7 @@ import { createUserRoutes } from "./routes/users.js";
 import { createCategoryRoutes } from "./routes/categories.js";
 import { createPackageRoutes } from "./routes/packages.js";
 import { createBookingRoutes } from "./routes/bookings.js";
+import { createPaymentRoutes } from "./routes/payments.js";
 
 export function createApp({ auth = null, db = null } = {}) {
   const app = express();
@@ -31,6 +32,8 @@ export function createApp({ auth = null, db = null } = {}) {
   }
 
   app.use(express.json());
+  // Payment gateway callbacks arrive as form-encoded POSTs.
+  app.use(express.urlencoded({ extended: false }));
 
   app.use("/api/health", healthRoutes);
   if (auth && db) {
@@ -40,6 +43,7 @@ export function createApp({ auth = null, db = null } = {}) {
     app.use("/api", createCategoryRoutes(db));
     app.use("/api", createPackageRoutes(db));
     app.use("/api", createBookingRoutes(db));
+    app.use("/api", createPaymentRoutes(db));
   }
 
   // Unknown API routes return JSON 404 (client handles page-level 404s).
