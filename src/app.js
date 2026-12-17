@@ -3,6 +3,7 @@ import cors from "cors";
 import { toNodeHandler } from "better-auth/node";
 import healthRoutes from "./routes/health.js";
 import { createUserRoutes } from "./routes/users.js";
+import { createCategoryRoutes } from "./routes/categories.js";
 
 export function createApp({ auth = null, db = null } = {}) {
   const app = express();
@@ -32,6 +33,9 @@ export function createApp({ auth = null, db = null } = {}) {
   app.use("/api/health", healthRoutes);
   if (auth && db) {
     app.use("/api", createUserRoutes(db));
+  }
+  if (db) {
+    app.use("/api", createCategoryRoutes(db));
   }
 
   // Unknown API routes return JSON 404 (client handles page-level 404s).
