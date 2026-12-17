@@ -13,27 +13,38 @@ export async function connectDB() {
   client = new MongoClient(uri);
   await client.connect();
   db = client.db();
-  await Promise.all([
-    db.collection("packages").createIndex({ isActive: 1, createdAt: -1 }),
-    db.collection("packages").createIndex({ managerId: 1 }),
-    db.collection("packages").createIndex({ categoryId: 1 }),
-    db.collection("packages").createIndex({ name: "text" }),
-    db.collection("bookings").createIndex({ customerId: 1, createdAt: -1 }),
-    db.collection("bookings").createIndex({ managerId: 1, status: 1 }),
-    db.collection("payments").createIndex({ tranId: 1 }, { unique: true }),
-    db.collection("payments").createIndex({ bookingId: 1, status: 1 }),
-    db.collection("payments").createIndex({ managerId: 1, status: 1 }),
-    db.collection("payments").createIndex({ customerId: 1 }),
-    db.collection("reviews").createIndex({ bookingId: 1 }, { unique: true }),
-    db.collection("reviews").createIndex({ createdAt: -1 }),
-    // At most one successful payment per booking, enforced by the database.
-    db.collection("payments").createIndex(
-      { bookingId: 1 },
-      { unique: true, partialFilterExpression: { status: "paid" } },
-    ),
-  ]);
+  await createIndexes(db);
   console.log("Connected to MongoDB");
   return db;
+}
+
+// Index creation is best-effort: a single conflicting index (e.g. pre-existing
+// foreign data in the target database) must never take the whole server down.
+// Uniqueness rules are also enforced in the route layer as a backstop.
+async function createIndexes(database) {
+  const indexes = [
+    ["packages", { isActive: 1, createdAt: -1 }],
+    ["packages", { managerId: 1 }],
+    ["packages", { categoryId: 1 }],
+    ["packages", { name: "text" }],
+    ["bookings", { customerId: 1, createdAt: -1 }],
+    ["bookings", { managerId: 1, status: 1 }],
+    ["payments", { tranId: 1 }, { unique: true }],
+    ["payments", { bookingId: 1, status: 1 }],
+    ["payments", { managerId: 1, status: 1 }],
+    ["payments", { customerId: 1 }],
+    // At most one successful payment per booking, enforced by the database.
+    ["payments", { bookingId: 1 }, { unique: true, partialFilterExpression: { status: "paid" } }],
+    ["reviews", { bookingId: 1 }, { unique: true }],
+    ["reviews", { createdAt: -1 }],
+  ];
+  for (const [collection, keys, options] of indexes) {
+    try {
+      await database.collection(collection).createIndex(keys, options);
+    } catch (err) {
+      console.warn(`Index skipped for ${collection}: ${err.message}`);
+    }
+  }
 }
 
 export function getDB() {
