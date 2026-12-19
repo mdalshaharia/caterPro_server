@@ -19,11 +19,20 @@ export function createApp({ auth = null, db = null } = {}) {
     .map((origin) => origin.trim())
     .filter(Boolean);
 
+  // In development also allow the common local variants (127.0.0.1 host and
+  // Next dev falling back to port 3001) so the browser doesn't fail preflight.
+  const isLocalDevOrigin = (origin) =>
+    process.env.NODE_ENV !== "production" && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+
   app.use(
     cors({
       origin(origin, callback) {
-        if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
-        return callback(new Error(`Origin ${origin} is not allowed by CORS`));
+        if (!origin || allowedOrigins.includes(origin) || isLocalDevOrigin(origin)) {
+          return callback(null, true);
+        }
+        // Disallowed origins simply get no CORS grant (browser blocks the call);
+        // throwing here would surface as a 500 instead.
+        return callback(null, false);
       },
       credentials: true,
     }),

@@ -8,10 +8,19 @@ export function getAuthBaseURL() {
 }
 
 function trustedOrigins() {
-  return (process.env.CLIENT_URLS || "http://localhost:3000")
+  const origins = (process.env.CLIENT_URLS || "http://localhost:3000")
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean);
+  if (process.env.NODE_ENV !== "production") {
+    // Match the CORS dev allowance (127.0.0.1 host / Next dev on port 3001).
+    origins.push(
+      "http://127.0.0.1:3000",
+      "http://localhost:3001",
+      "http://127.0.0.1:3001",
+    );
+  }
+  return [...new Set(origins)];
 }
 
 export function createAuth(db) {
