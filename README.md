@@ -11,6 +11,8 @@ copy .env.example .env   # then fill in real values (see Environment below)
 npm install
 npm run dev              # http://localhost:5000  (health: /api/health)
 npm run seed:admin       # create/promote the platform admin from ADMIN_* env vars
+$env:SEED_MANAGER_PASSWORD="Manager123!"  # demo manager account (local dev only)
+npm run seed:packages    # seed demo manager + 5 categories + 6 packages (idempotent)
 ```
 
 ## Tests (in-memory MongoDB, no external services needed)

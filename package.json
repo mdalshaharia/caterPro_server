@@ -10,6 +10,7 @@
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
     "seed:admin": "node scripts/seed-admin.js",
+    "seed:packages": "node scripts/seed-packages.js",
     "test": "node test/auth.smoke.mjs",
     "test:packages": "node test/packages.smoke.mjs",
     "test:bookings": "node test/bookings.smoke.mjs",
