@@ -6,7 +6,7 @@ import { createUserRoutes } from "./routes/users.js";
 import { createCategoryRoutes } from "./routes/categories.js";
 import { createPackageRoutes } from "./routes/packages.js";
 import { createBookingRoutes } from "./routes/bookings.js";
-import { createPaymentRoutes } from "./routes/payments.js";
+import { createPaymentRoutes, createStripeWebhookHandler } from "./routes/payments.js";
 import { createStatsRoutes } from "./routes/stats.js";
 import { createReviewRoutes } from "./routes/reviews.js";
 import { createAiRoutes } from "./routes/ai.js";
@@ -41,6 +41,12 @@ export function createApp({ auth = null, db = null } = {}) {
   // BetterAuth must be mounted before the JSON body parser (it reads the raw stream).
   if (auth) {
     app.all("/api/auth/*splat", toNodeHandler(auth));
+  }
+
+  // Stripe webhook must be mounted before the JSON parser (raw body needed
+  // for signature verification).
+  if (db) {
+    app.post("/api/payments/webhook", express.raw({ type: "application/json" }), createStripeWebhookHandler(db));
   }
 
   app.use((req, res, next) => {

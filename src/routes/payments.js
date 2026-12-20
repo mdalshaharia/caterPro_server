@@ -6,8 +6,10 @@ import { getAuthBaseURL } from "../auth/auth.js";
 import { findBookingById } from "./bookings.js";
 import {
   isGatewayConfigured,
-  initiateSslcommerzPayment,
-  validateSslcommerzPayment,
+  isWebhookConfigured,
+  initiateStripePayment,
+  retrieveStripeSession,
+  constructStripeEvent,
 } from "../services/payment.js";
 
 function clientOrigin() {
@@ -44,6 +46,18 @@ async function findPaymentByTranId(db, tranId) {
   return db.collection("payments").findOne({ tranId: String(tranId) });
 }
 
+async function findPaymentByStripeSession(db, sessionId) {
+  if (!sessionId) return null;
+  return db.collection("payments").findOne({ stripeSessionId: String(sessionId) });
+}
+
+async function findPaymentForCallback(db, { session_id, tran_id }) {
+  return (
+    (await findPaymentByStripeSession(db, session_id)) ??
+    (await findPaymentByTranId(db, tran_id))
+  );
+}
+
 async function enrich(db, payment) {
   const booking = await findBookingById(db, payment.bookingId);
   const customer = await findUserById(db, payment.customerId);
@@ -58,27 +72,24 @@ async function enrich(db, payment) {
   });
 }
 
-function amountsEqual(a, b) {
-  return Math.round(Number(a) * 100) === Math.round(Number(b) * 100);
-}
-
-// The ONLY path that can mark a payment/booking paid: a gateway validation
-// response whose tran_id, amount and currency match our records server-side.
-async function finalizeFromValidation(db, payment, validation) {
+// The ONLY path that can mark a payment/booking paid: a Stripe Checkout
+// Session (retrieved server-side, or delivered by signed webhook) whose
+// payment_status is "paid" and whose tran_id/amount/currency match our
+// records. Forged or mismatched sessions never mark paid.
+async function finalizeFromStripeSession(db, payment, session) {
+  if (!payment || !session) return { ok: false };
   if (payment.status === "paid") return { ok: true, alreadyPaid: true };
 
-  const validStatuses = ["VALID", "VALIDATED"];
-  const currency = validation.currency_type || validation.currency;
   const matches =
-    validStatuses.includes(validation.status) &&
-    validation.tran_id === payment.tranId &&
-    amountsEqual(validation.amount, payment.amount) &&
-    (!currency || currency === "BDT");
+    session.payment_status === "paid" &&
+    session.metadata?.tran_id === payment.tranId &&
+    Number(session.amount_total) === Math.round(Number(payment.amount) * 100) &&
+    (!session.currency || String(session.currency).toLowerCase() === "bdt");
 
   if (!matches) {
     await db.collection("payments").updateOne(
       { _id: payment._id },
-      { $set: { status: "failed", rawResponse: validation, updatedAt: new Date() } },
+      { $set: { status: "failed", rawResponse: summarizeSession(session), updatedAt: new Date() } },
     );
     await db.collection("bookings").updateOne(
       { _id: payment.bookingId },
@@ -87,16 +98,17 @@ async function finalizeFromValidation(db, payment, validation) {
     return { ok: false };
   }
 
+  const paymentIntent = session.payment_intent;
   const now = new Date();
   await db.collection("payments").updateOne(
     { _id: payment._id },
     {
       $set: {
         status: "paid",
-        gatewayTranId: validation.bank_tran_id ?? null,
-        method: validation.card_type ?? "sslcommerz",
+        gatewayTranId: typeof paymentIntent === "string" ? paymentIntent : paymentIntent?.id ?? null,
+        method: "stripe",
         paidAt: now,
-        rawResponse: validation,
+        rawResponse: summarizeSession(session),
         updatedAt: now,
       },
     },
@@ -105,6 +117,18 @@ async function finalizeFromValidation(db, payment, validation) {
     .collection("bookings")
     .updateOne({ _id: payment.bookingId }, { $set: { paymentStatus: "paid", updatedAt: now } });
   return { ok: true };
+}
+
+function summarizeSession(session) {
+  return {
+    id: session.id ?? null,
+    status: session.status ?? null,
+    payment_status: session.payment_status ?? null,
+    amount_total: session.amount_total ?? null,
+    currency: session.currency ?? null,
+    tran_id: session.metadata?.tran_id ?? null,
+    payment_intent: typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id ?? null,
+  };
 }
 
 async function markFailed(db, payment, rawResponse) {
@@ -119,8 +143,40 @@ async function markFailed(db, payment, rawResponse) {
   );
 }
 
-function callbackParams(req) {
-  return { ...req.query, ...(req.body ?? {}) };
+// Stripe webhook handler — mounted in app.js BEFORE the JSON body parser so
+// req.body is the raw payload needed for signature verification.
+export function createStripeWebhookHandler(db) {
+  return async function handleStripeWebhook(req, res) {
+    try {
+      if (!isWebhookConfigured()) {
+        return res.status(503).json({ message: "Stripe webhook is not configured on the server yet" });
+      }
+      let event;
+      try {
+        event = constructStripeEvent(req.body, req.headers["stripe-signature"]);
+      } catch {
+        return res.status(400).json({ message: "Invalid webhook signature" });
+      }
+
+      if (event.type !== "checkout.session.completed" && event.type !== "checkout.session.async_payment_succeeded") {
+        return res.json({ received: true, ignored: event.type });
+      }
+      const session = event.data?.object ?? {};
+      const payment =
+        (await findPaymentByTranId(db, session.metadata?.tran_id)) ??
+        (await findPaymentByStripeSession(db, session.id));
+      if (!payment) {
+        return res.json({ received: true, ignored: "unknown payment" });
+      }
+      // Webhook session objects carry payment_status/amount/metadata but the
+      // PaymentIntent is only an id string — finalize directly from it.
+      const result = await finalizeFromStripeSession(db, payment, session);
+      return res.json({ received: true, ok: result.ok });
+    } catch (err) {
+      console.error(err);
+      return res.status(500).json({ message: "Webhook processing failed" });
+    }
+  };
 }
 
 export function createPaymentRoutes(db) {
@@ -168,10 +224,10 @@ export function createPaymentRoutes(db) {
         currency: "BDT",
         tranId,
         gatewayTranId: null,
-        method: "sslcommerz",
+        method: "stripe",
         status: "pending",
         paidAt: null,
-        sessionkey: null,
+        stripeSessionId: null,
         rawResponse: null,
         createdAt: now,
         updatedAt: now,
@@ -181,21 +237,15 @@ export function createPaymentRoutes(db) {
       const serverBase = getAuthBaseURL();
       let gateway;
       try {
-        gateway = await initiateSslcommerzPayment({
+        gateway = await initiateStripePayment({
           tranId,
           totalAmount: booking.totalAmount,
-          successUrl: `${serverBase}/api/payments/success`,
-          failUrl: `${serverBase}/api/payments/fail`,
-          cancelUrl: `${serverBase}/api/payments/cancel`,
-          ipnUrl: `${serverBase}/api/payments/ipn`,
-          customer: {
-            name: req.user.name,
-            email: req.user.email,
-            phone: req.user.phone,
-            address: req.user.address,
-          },
+          successUrl: `${serverBase}/api/payments/success?session_id={CHECKOUT_SESSION_ID}`,
+          cancelUrl: `${serverBase}/api/payments/cancel?session_id={CHECKOUT_SESSION_ID}`,
+          customerEmail: req.user.email,
           productName: booking.packageName,
           bookingId: String(booking._id),
+          paymentId: String(insertedId),
         });
       } catch (err) {
         await db
@@ -206,7 +256,7 @@ export function createPaymentRoutes(db) {
 
       await db
         .collection("payments")
-        .updateOne({ _id: insertedId }, { $set: { sessionkey: gateway.sessionkey, updatedAt: new Date() } });
+        .updateOne({ _id: insertedId }, { $set: { stripeSessionId: gateway.sessionId, updatedAt: new Date() } });
       await db
         .collection("bookings")
         .updateOne({ _id: booking._id }, { $set: { paymentStatus: "pending", updatedAt: new Date() } });
@@ -217,21 +267,22 @@ export function createPaymentRoutes(db) {
     }
   });
 
-  // Gateway browser callbacks (form POST). Verify server-side, then redirect to the client.
+  // Stripe redirects the browser here after Checkout. Never trust the
+  // redirect alone: retrieve the session server-side and verify it.
   async function handleSuccess(req, res, next) {
     try {
-      const { val_id, tran_id } = callbackParams(req);
-      const payment = await findPaymentByTranId(db, tran_id);
-      if (!payment || !val_id) {
+      const { session_id, tran_id } = req.query;
+      const payment = await findPaymentForCallback(db, { session_id, tran_id });
+      if (!payment || !session_id) {
         return res.redirect(`${clientOrigin()}/payments/result?status=failed`);
       }
-      let validation;
+      let session;
       try {
-        validation = await validateSslcommerzPayment(val_id);
+        session = await retrieveStripeSession(session_id);
       } catch {
         return res.redirect(`${clientOrigin()}/payments/result?status=failed&bookingId=${payment.bookingId}`);
       }
-      const result = await finalizeFromValidation(db, payment, validation);
+      const result = await finalizeFromStripeSession(db, payment, session);
       const status = result.ok ? "paid" : "failed";
       return res.redirect(`${clientOrigin()}/payments/result?status=${status}&bookingId=${payment.bookingId}`);
     } catch (err) {
@@ -241,30 +292,12 @@ export function createPaymentRoutes(db) {
   router.post("/payments/success", handleSuccess);
   router.get("/payments/success", handleSuccess);
 
-  // Server-to-server IPN. Idempotent; also finalizes when the browser callback is missed.
-  async function handleIpn(req, res, next) {
-    try {
-      const { val_id, tran_id } = callbackParams(req);
-      const payment = await findPaymentByTranId(db, tran_id);
-      if (!payment || !val_id) {
-        return res.status(400).json({ received: false, message: "Unknown transaction" });
-      }
-      const validation = await validateSslcommerzPayment(val_id);
-      const result = await finalizeFromValidation(db, payment, validation);
-      return res.json({ received: true, ok: result.ok });
-    } catch (err) {
-      return next(err);
-    }
-  }
-  router.post("/payments/ipn", handleIpn);
-  router.get("/payments/ipn", handleIpn);
-
+  // Checkout cancelled/expired: fail this attempt so the booking is payable again.
   function handleAbort(kind) {
     return async (req, res, next) => {
       try {
-        const { tran_id } = callbackParams(req);
-        const payment = await findPaymentByTranId(db, tran_id);
-        await markFailed(db, payment, callbackParams(req));
+        const payment = await findPaymentForCallback(db, req.query);
+        await markFailed(db, payment, { session_id: req.query.session_id ?? null, result: kind });
         const bookingId = payment ? String(payment.bookingId) : "";
         return res.redirect(`${clientOrigin()}/payments/result?status=${kind}${bookingId ? `&bookingId=${bookingId}` : ""}`);
       } catch (err) {
@@ -272,10 +305,10 @@ export function createPaymentRoutes(db) {
       }
     };
   }
-  router.post("/payments/fail", handleAbort("failed"));
-  router.get("/payments/fail", handleAbort("failed"));
   router.post("/payments/cancel", handleAbort("cancelled"));
   router.get("/payments/cancel", handleAbort("cancelled"));
+  router.post("/payments/fail", handleAbort("failed"));
+  router.get("/payments/fail", handleAbort("failed"));
 
   // Customer: own payment history.
   router.get("/payments/mine", ...customerOnly, async (req, res, next) => {
@@ -368,4 +401,4 @@ export function createPaymentRoutes(db) {
   return router;
 }
 
-export { serializePayment, finalizeFromValidation };
+export { serializePayment, finalizeFromStripeSession };

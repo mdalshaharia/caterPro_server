@@ -2,7 +2,7 @@
 
 Express.js API for CaterPro (catering service management platform): BetterAuth authentication
 with JWT verification, role-based packages/bookings/payments, MongoDB aggregation stats,
-SSLCommerz payments, and a Gemini-powered catering assistant.
+Stripe Checkout payments, and a Gemini-powered catering assistant.
 
 ## Run locally
 
@@ -21,7 +21,7 @@ npm run seed:packages    # seed demo manager + 5 categories + 6 packages (idempo
 npm test                # auth + RBAC            (24 checks)
 npm run test:packages   # categories + packages  (23 checks)
 npm run test:bookings   # booking lifecycle      (26 checks)
-npm run test:payments   # SSLCommerz flow        (16 checks, fake gateway)
+npm run test:payments   # Stripe flow            (17 checks, fake Stripe API)
 npm run test:stats      # stats + reviews + admin(21 checks)
 npm run test:ai         # AI assistant grounding (12 checks, fake Gemini)
 ```
@@ -37,7 +37,9 @@ npm run test:ai         # AI assistant grounding (12 checks, fake Gemini)
 | `BETTER_AUTH_URL` | yes | This server’s public URL, e.g. `https://caterpro-server.onrender.com` (JWT issuer + Google callback base) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | optional | Enables Google sign-in. Authorized redirect URI: `<BETTER_AUTH_URL>/api/auth/callback/google` |
 | `ADMIN_NAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD` | for seeding | Used by `npm run seed:admin` |
-| `SSLCOMMERZ_STORE_ID` / `SSLCOMMERZ_STORE_PASSWORD` / `SSLCOMMERZ_BASE_URL` | for payments | Sandbox: `https://sandbox.sslcommerz.com`; live: `https://securepay.sslcommerz.com`. Until set, payment initiation returns 503 |
+| `STRIPE_SECRET_KEY` | for payments | Test (`sk_test_…`) or live key. Until set, payment initiation returns 503 |
+| `STRIPE_WEBHOOK_SECRET` | optional | Enables `POST /api/payments/webhook` (signed). Without it, payments finalize via success-return session retrieval |
+| `STRIPE_PUBLISH_KEY` / `STRIPE_API_BASE_URL` | optional | Publishable key (unused by hosted Checkout); API base override for tests/proxies, default `https://api.stripe.com` |
 | `GEMINI_API_KEY` / `GEMINI_MODEL` | for AI chat | Until set, `/api/ai/chat` returns 503. Default model `gemini-2.5-flash` |
 
 Never commit real values — `.env` is gitignored; only `.env.example` is tracked.
