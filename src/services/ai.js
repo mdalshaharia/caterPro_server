@@ -5,7 +5,8 @@
 function aiConfig() {
   return {
     apiKey: process.env.GEMINI_API_KEY,
-    model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
+    // gemini-2.5-flash was retired for newer accounts (404); 3.5-flash-lite is Google's suggested replacement.
+    model: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
     baseUrl: (process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com").replace(/\/$/, ""),
   };
 }
