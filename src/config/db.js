@@ -37,6 +37,7 @@ async function createIndexes(database) {
     ["payments", { bookingId: 1 }, { unique: true, partialFilterExpression: { status: "paid" } }],
     ["reviews", { bookingId: 1 }, { unique: true }],
     ["reviews", { createdAt: -1 }],
+    ["notifications", { userId: 1, createdAt: -1 }],
   ];
   for (const [collection, keys, options] of indexes) {
     try {

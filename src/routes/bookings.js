@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ObjectId } from "mongodb";
 import { verifyAuth, requireRole, findUserById } from "../middleware/auth.js";
 import { findPackageById } from "./packages.js";
+import { createNotification } from "../services/notify.js";
 
 export const BOOKING_STATUSES = [
   "pending",
@@ -98,6 +99,7 @@ export function createBookingRoutes(db) {
   const router = Router();
   const customerOnly = [verifyAuth(db), requireRole("customer")];
   const managerOnly = [verifyAuth(db), requireRole("manager")];
+  const adminOnly = [verifyAuth(db), requireRole("admin")];
   const anyRole = [verifyAuth(db)];
 
   // Customer: create a booking. Total is ALWAYS computed here from the DB package.
@@ -270,6 +272,28 @@ export function createBookingRoutes(db) {
           { _id: booking._id },
           { $set: { status: outcome.nextStatus, updatedAt: new Date() } },
         );
+      // Notify the customer on accept/reject (best-effort; never blocks the transition).
+      try {
+        if (outcome.nextStatus === "confirmed") {
+          await createNotification(db, {
+            userId: booking.customerId,
+            type: "booking_confirmed",
+            title: "Your booking is confirmed",
+            body: `${booking.packageName} on ${booking.eventDate} has been confirmed by the catering team.`,
+            bookingId: booking._id,
+          });
+        } else if (outcome.nextStatus === "rejected") {
+          await createNotification(db, {
+            userId: booking.customerId,
+            type: "booking_rejected",
+            title: "Booking request rejected",
+            body: `The catering team could not accept your ${booking.packageName} request for ${booking.eventDate}.`,
+            bookingId: booking._id,
+          });
+        }
+      } catch (notifyErr) {
+        console.warn("Booking notification skipped:", notifyErr.message);
+      }
       const updated = await db.collection("bookings").findOne({ _id: booking._id });
       return res.json({ booking: serializeBooking(updated) });
     } catch (err) {
@@ -312,6 +336,39 @@ export function createBookingRoutes(db) {
         return { nextStatus: result.data.status };
       };
       return managerTransition(req, res, next, apply);
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // Admin: cancel any not-yet-completed booking (fraud/moderation handling, PRD Admin §F).
+  // Completed or already-terminal bookings cannot be cancelled this way.
+  router.patch("/admin/bookings/:id/cancel", ...adminOnly, async (req, res, next) => {
+    try {
+      const booking = await findBookingById(db, req.params.id);
+      if (!booking) return res.status(404).json({ message: "Booking not found" });
+      if (booking.status === "completed" || booking.paymentStatus === "paid") {
+        return res.status(400).json({ message: "Completed or paid bookings cannot be cancelled by an admin" });
+      }
+      if (booking.status === "cancelled" || booking.status === "rejected") {
+        return res.status(400).json({ message: `This booking is already ${booking.status}` });
+      }
+      await db
+        .collection("bookings")
+        .updateOne({ _id: booking._id }, { $set: { status: "cancelled", updatedAt: new Date() } });
+      try {
+        await createNotification(db, {
+          userId: booking.customerId,
+          type: "booking_cancelled",
+          title: "Booking cancelled by CaterPro",
+          body: `Your ${booking.packageName} booking for ${booking.eventDate} was cancelled by the CaterPro team.`,
+          bookingId: booking._id,
+        });
+      } catch (notifyErr) {
+        console.warn("Booking notification skipped:", notifyErr.message);
+      }
+      const updated = await db.collection("bookings").findOne({ _id: booking._id });
+      return res.json({ booking: serializeBooking(updated) });
     } catch (err) {
       return next(err);
     }

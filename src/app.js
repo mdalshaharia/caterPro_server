@@ -10,6 +10,7 @@ import { createPaymentRoutes, createStripeWebhookHandler } from "./routes/paymen
 import { createStatsRoutes } from "./routes/stats.js";
 import { createReviewRoutes } from "./routes/reviews.js";
 import { createAiRoutes } from "./routes/ai.js";
+import { createNotificationRoutes } from "./routes/notifications.js";
 
 export function createApp({ auth = null, db = null } = {}) {
   const app = express();
@@ -72,6 +73,7 @@ export function createApp({ auth = null, db = null } = {}) {
     app.use("/api", createStatsRoutes(db));
     app.use("/api", createReviewRoutes(db));
     app.use("/api", createAiRoutes(db));
+    app.use("/api", createNotificationRoutes(db));
   }
 
   // Unknown API routes return JSON 404 (client handles page-level 404s).

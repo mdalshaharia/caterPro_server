@@ -9,8 +9,10 @@ import {
   isWebhookConfigured,
   initiateStripePayment,
   retrieveStripeSession,
+  refundStripePayment,
   constructStripeEvent,
 } from "../services/payment.js";
+import { createNotification } from "../services/notify.js";
 
 function clientOrigin() {
   return (process.env.CLIENT_URLS || "http://localhost:3000").split(",")[0].trim();
@@ -35,6 +37,8 @@ function serializePayment(payment, extra = {}) {
     method: payment.method ?? null,
     status: payment.status,
     paidAt: payment.paidAt ?? null,
+    refundId: payment.refundId ?? null,
+    refundedAt: payment.refundedAt ?? null,
     ...extra,
     createdAt: payment.createdAt ?? null,
     updatedAt: payment.updatedAt ?? null,
@@ -116,6 +120,19 @@ async function finalizeFromStripeSession(db, payment, session) {
   await db
     .collection("bookings")
     .updateOne({ _id: payment.bookingId }, { $set: { paymentStatus: "paid", updatedAt: now } });
+  // Notify the customer that payment succeeded (best-effort).
+  try {
+    const booking = await findBookingById(db, payment.bookingId);
+    await createNotification(db, {
+      userId: payment.customerId,
+      type: "payment_paid",
+      title: "Payment successful",
+      body: `Your payment of ${payment.amount} BDT for ${booking?.packageName ?? "your booking"} is confirmed. Thank you!`,
+      bookingId: payment.bookingId,
+    });
+  } catch (notifyErr) {
+    console.warn("Payment notification skipped:", notifyErr.message);
+  }
   return { ok: true };
 }
 
@@ -393,6 +410,85 @@ export function createPaymentRoutes(db) {
       const totalRevenue = allPaid.reduce((sum, p) => sum + Number(p.amount || 0), 0);
       const enriched = await Promise.all(payments.map((p) => enrich(db, p)));
       return res.json({ payments: enriched, totalRevenue, total: enriched.length });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // Admin: completed bookings still awaiting customer payment (PRD Admin §G).
+  router.get("/admin/awaiting-payments", ...adminOnly, async (req, res, next) => {
+    try {
+      const bookings = await db
+        .collection("bookings")
+        .find({ status: "completed", paymentStatus: { $in: ["pending", "failed"] } })
+        .sort({ eventDate: 1 })
+        .toArray();
+      const enriched = await Promise.all(
+        bookings.map(async (b) => {
+          const customer = await findUserById(db, b.customerId);
+          const manager = await findUserById(db, b.managerId);
+          return {
+            id: String(b._id),
+            packageName: b.packageName,
+            eventType: b.eventType,
+            eventDate: b.eventDate,
+            totalAmount: b.totalAmount,
+            paymentStatus: b.paymentStatus ?? "pending",
+            customer: customer
+              ? { id: customer.id ?? String(customer._id), name: customer.name, email: customer.email }
+              : null,
+            manager: manager
+              ? { id: manager.id ?? String(manager._id), name: manager.name, businessName: manager.businessName ?? null }
+              : null,
+          };
+        }),
+      );
+      const totalAwaiting = enriched.reduce((sum, b) => sum + Number(b.totalAmount || 0), 0);
+      return res.json({ bookings: enriched, count: enriched.length, totalAwaiting });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // Admin: refund a settled payment in full via Stripe, then mark payment + booking refunded.
+  router.post("/admin/payments/:id/refund", ...adminOnly, async (req, res, next) => {
+    try {
+      if (!isGatewayConfigured()) {
+        return res.status(503).json({ message: "Online payment is not configured on the server yet" });
+      }
+      const payment = ObjectId.isValid(req.params.id)
+        ? await db.collection("payments").findOne({ _id: new ObjectId(req.params.id) })
+        : await db.collection("payments").findOne({ _id: req.params.id });
+      if (!payment) return res.status(404).json({ message: "Payment not found" });
+      if (payment.status !== "paid") {
+        return res.status(400).json({ message: `Only paid payments can be refunded (current status: ${payment.status})` });
+      }
+      if (!payment.gatewayTranId) {
+        return res.status(400).json({ message: "No payment intent recorded for this payment; refund is unavailable" });
+      }
+      const refund = await refundStripePayment(payment.gatewayTranId);
+      const now = new Date();
+      await db.collection("payments").updateOne(
+        { _id: payment._id },
+        { $set: { status: "refunded", refundId: refund.id ?? null, refundedAt: now, updatedAt: now } },
+      );
+      await db
+        .collection("bookings")
+        .updateOne({ _id: payment.bookingId }, { $set: { paymentStatus: "refunded", updatedAt: now } });
+      try {
+        const booking = await findBookingById(db, payment.bookingId);
+        await createNotification(db, {
+          userId: payment.customerId,
+          type: "payment_refunded",
+          title: "Payment refunded",
+          body: `Your payment of ${payment.amount} BDT for ${booking?.packageName ?? "your booking"} has been refunded.`,
+          bookingId: payment.bookingId,
+        });
+      } catch (notifyErr) {
+        console.warn("Refund notification skipped:", notifyErr.message);
+      }
+      const updated = await db.collection("payments").findOne({ _id: payment._id });
+      return res.json({ payment: await enrich(db, updated) });
     } catch (err) {
       return next(err);
     }

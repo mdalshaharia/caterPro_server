@@ -69,6 +69,13 @@ export async function initiateStripePayment({
   return { gatewayUrl: session.url, sessionId: session.id };
 }
 
+// Refunds a settled PaymentIntent in full (admin action; PRD refunded status).
+export async function refundStripePayment(paymentIntentId) {
+  return stripeFetch("/v1/refunds", {
+    params: { payment_intent: String(paymentIntentId) },
+  });
+}
+
 export async function retrieveStripeSession(sessionId) {
   return stripeFetch(`/v1/checkout/sessions/${encodeURIComponent(sessionId)}?expand[]=payment_intent`, {
     method: "GET",
