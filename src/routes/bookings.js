@@ -37,6 +37,10 @@ const createBookingSchema = z
 
 const statusSchema = z.object({ status: z.enum(BOOKING_STATUSES) }).strict();
 
+const reportSchema = z
+  .object({ reason: z.string().trim().min(1, "Please describe the issue").max(500) })
+  .strict();
+
 function serializeBooking(booking, extra = {}) {
   return {
     id: String(booking._id),
@@ -53,6 +57,9 @@ function serializeBooking(booking, extra = {}) {
     specialInstructions: booking.specialInstructions ?? null,
     status: booking.status,
     paymentStatus: booking.paymentStatus ?? "pending",
+    reportedAt: booking.reportedAt ?? null,
+    reportReason: booking.reportReason ?? null,
+    reportedBy: booking.reportedBy ?? null,
     menuItems: booking.menuItems ?? [],
     ...extra,
     createdAt: booking.createdAt ?? null,
@@ -185,8 +192,9 @@ export function createBookingRoutes(db) {
   // Admin: all bookings with search/filters (customer name search via user lookup).
   router.get("/admin/bookings", verifyAuth(db), requireRole("admin"), async (req, res, next) => {
     try {
-      const { search = "", managerId = "", date = "", status = "", paymentStatus = "" } = req.query;
+      const { search = "", managerId = "", date = "", status = "", paymentStatus = "", reported = "" } = req.query;
       const filter = {};
+      if (reported === "true") filter.reportedAt = { $exists: true, $ne: null };
       if (managerId) filter.managerId = String(managerId);
       if (date) filter.eventDate = String(date).slice(0, 10);
       if (status) {
@@ -250,6 +258,42 @@ export function createBookingRoutes(db) {
       await db
         .collection("bookings")
         .updateOne({ _id: booking._id }, { $set: { status: "cancelled", updatedAt: new Date() } });
+      const updated = await db.collection("bookings").findOne({ _id: booking._id });
+      return res.json({ booking: serializeBooking(updated) });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // Customer: report an issue with their own booking (PRD Admin §F moderation intake).
+  router.post("/bookings/:id/report", ...customerOnly, async (req, res, next) => {
+    try {
+      const result = reportSchema.safeParse(req.body ?? {});
+      if (!result.success) {
+        return res.status(400).json({ message: "Invalid report data", errors: result.error.issues });
+      }
+      const booking = await findBookingById(db, req.params.id);
+      if (!booking) return res.status(404).json({ message: "Booking not found" });
+      if (String(booking.customerId) !== req.userId) {
+        return res.status(403).json({ message: "You can only report your own bookings" });
+      }
+      if (booking.status === "cancelled" || booking.status === "rejected") {
+        return res.status(400).json({ message: "This booking can no longer be reported" });
+      }
+      if (booking.reportedAt) {
+        return res.status(400).json({ message: "This booking has already been reported" });
+      }
+      await db.collection("bookings").updateOne(
+        { _id: booking._id },
+        {
+          $set: {
+            reportedAt: new Date(),
+            reportedBy: String(req.userId),
+            reportReason: result.data.reason,
+            updatedAt: new Date(),
+          },
+        },
+      );
       const updated = await db.collection("bookings").findOne({ _id: booking._id });
       return res.json({ booking: serializeBooking(updated) });
     } catch (err) {
@@ -336,6 +380,25 @@ export function createBookingRoutes(db) {
         return { nextStatus: result.data.status };
       };
       return managerTransition(req, res, next, apply);
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // Admin: dismiss a customer report (resolves it without cancelling the booking).
+  router.patch("/admin/bookings/:id/report/dismiss", ...adminOnly, async (req, res, next) => {
+    try {
+      const booking = await findBookingById(db, req.params.id);
+      if (!booking) return res.status(404).json({ message: "Booking not found" });
+      if (!booking.reportedAt) {
+        return res.status(400).json({ message: "This booking has not been reported" });
+      }
+      await db.collection("bookings").updateOne(
+        { _id: booking._id },
+        { $set: { reportedAt: null, reportedBy: null, reportReason: null, updatedAt: new Date() } },
+      );
+      const updated = await db.collection("bookings").findOne({ _id: booking._id });
+      return res.json({ booking: serializeBooking(updated) });
     } catch (err) {
       return next(err);
     }

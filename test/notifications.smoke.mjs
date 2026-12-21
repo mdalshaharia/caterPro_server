@@ -188,6 +188,24 @@ try {
   const reRefund = await request(`/api/admin/payments/${paidInsert.insertedId}/refund`, { method: "POST", token: adminToken });
   check("re-refunding refunded payment rejected (400)", reRefund.status === 400, `got ${reRefund.status}`);
 
+  console.log("booking reports (PRD Admin §F)");
+  const reportOther = await request(`/api/bookings/${booking1.id}/report`, { method: "POST", token: customer2Token, body: { reason: "Not my booking" } });
+  check("cannot report another customer's booking (403)", reportOther.status === 403, `got ${reportOther.status}`);
+  const reportEmpty = await request(`/api/bookings/${booking1.id}/report`, { method: "POST", token: customerToken, body: { reason: "  " } });
+  check("empty report reason rejected (400)", reportEmpty.status === 400, `got ${reportEmpty.status}`);
+  const report = await request(`/api/bookings/${booking1.id}/report`, { method: "POST", token: customerToken, body: { reason: "Wrong menu served at my event" } });
+  check("customer reports own booking", report.status === 200 && Boolean(report.json?.booking?.reportedAt) && report.json?.booking?.reportReason === "Wrong menu served at my event", JSON.stringify(report.json));
+  const reportAgain = await request(`/api/bookings/${booking1.id}/report`, { method: "POST", token: customerToken, body: { reason: "Second report" } });
+  check("duplicate report rejected (400)", reportAgain.status === 400, `got ${reportAgain.status}`);
+  const reportedList = await request("/api/admin/bookings?reported=true", { token: adminToken });
+  check("admin reported-only filter lists booking1", reportedList.status === 200 && reportedList.json?.bookings?.some((b) => b.id === booking1.id), JSON.stringify(reportedList.json?.bookings?.map((b) => b.id)));
+  const dismiss = await request(`/api/admin/bookings/${booking1.id}/report/dismiss`, { method: "PATCH", token: adminToken });
+  check("admin dismisses report", dismiss.status === 200 && dismiss.json?.booking?.reportedAt === null, JSON.stringify(dismiss.json));
+  const reportedAfter = await request("/api/admin/bookings?reported=true", { token: adminToken });
+  check("dismissed booking leaves reported filter", reportedAfter.json?.bookings?.every((b) => b.id !== booking1.id), JSON.stringify(reportedAfter.json?.bookings?.map((b) => b.id)));
+  const dismissAgain = await request(`/api/admin/bookings/${booking1.id}/report/dismiss`, { method: "PATCH", token: adminToken });
+  check("dismissing unreported booking rejected (400)", dismissAgain.status === 400, `got ${dismissAgain.status}`);
+
   await closeDB();
 } catch (err) {
   failures += 1;
