@@ -40,6 +40,15 @@ export function createAuth(db) {
       minPasswordLength: 8,
       maxPasswordLength: 128,
     },
+    // Link a Google sign-in to an existing email/password account with the same
+    // email instead of failing with account_not_linked. Google verifies email
+    // ownership, so it is a trusted provider (docs/concepts/users-accounts).
+    account: {
+      accountLinking: {
+        enabled: true,
+        trustedProviders: ["google"],
+      },
+    },
     socialProviders: googleConfigured
       ? {
           google: {
