@@ -38,7 +38,8 @@ async function popularPackages(db, match = {}, limit = 5) {
   const rows = await db
     .collection("bookings")
     .aggregate([
-      { $match: match },
+      // Popularity counts real demand only: cancelled/rejected requests excluded.
+      { $match: { ...match, status: { $nin: ["cancelled", "rejected"] } } },
       { $group: { _id: "$packageId", bookings: { $sum: 1 } } },
       { $lookup: { from: "packages", localField: "_id", foreignField: "_id", as: "package" } },
       { $unwind: { path: "$package", preserveNullAndEmptyArrays: true } },

@@ -219,9 +219,8 @@ export function createPaymentRoutes(db) {
       if (booking.paymentStatus === "paid") {
         return res.status(400).json({ message: "This booking has already been paid" });
       }
-      if (booking.paymentStatus === "refunded") {
-        return res.status(400).json({ message: "This booking payment was refunded" });
-      }
+      // A refunded payment may be paid again: the refunded record stays as
+      // history and a fresh payment is created for the still-completed booking.
 
       // Supersede any earlier pending attempts for this booking.
       await db
@@ -420,7 +419,7 @@ export function createPaymentRoutes(db) {
     try {
       const bookings = await db
         .collection("bookings")
-        .find({ status: "completed", paymentStatus: { $in: ["pending", "failed"] } })
+        .find({ status: "completed", paymentStatus: { $in: ["pending", "failed", "refunded"] } })
         .sort({ eventDate: 1 })
         .toArray();
       const enriched = await Promise.all(

@@ -89,6 +89,13 @@ try {
   });
   check("past event date rejected (400)", past.status === 400, `got ${past.status}`);
 
+  const tomorrowDate = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const tooSoon = await request("/api/bookings", {
+    method: "POST", token: customerToken,
+    body: { packageId, eventType: "Wedding", eventDate: tomorrowDate, location: "Dhaka Hall", guests: 120 },
+  });
+  check("event date less than 2 days ahead rejected (400)", tooSoon.status === 400, `got ${tooSoon.status} ${JSON.stringify(tooSoon.json)}`);
+
   const created = await request("/api/bookings", {
     method: "POST", token: customerToken,
     body: { packageId, eventType: "Wedding", eventDate: future, location: "Dhaka Hall", guests: 120, specialInstructions: "Extra spicy" },

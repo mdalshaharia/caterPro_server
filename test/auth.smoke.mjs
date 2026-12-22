@@ -169,11 +169,28 @@ try {
   check("admin deactivates user", deactivate.status === 200 && deactivate.json?.user?.isActive === false, JSON.stringify(deactivate.json));
   const deactivatedMe = await request("/api/users/me", { token: customerToken });
   check("deactivated user's JWT blocked (403)", deactivatedMe.status === 403, `got ${deactivatedMe.status}`);
+  const deactivatedSignIn = await request("/api/auth/sign-in/email", {
+    method: "POST",
+    body: { email: "customer@example.com", password: customerPassword },
+  });
+  check("deactivated user cannot sign in", deactivatedSignIn.status !== 200, `got ${deactivatedSignIn.status} ${JSON.stringify(deactivatedSignIn.json)}`);
 
   const signOut = await request("/api/auth/sign-out", { method: "POST", cookie: signIn.cookie });
   check("sign-out returns 200", signOut.status === 200, `got ${signOut.status}`);
   const sessionAfter = await request("/api/auth/get-session", { cookie: signIn.cookie });
   check("session gone after sign-out", !sessionAfter.json?.session, JSON.stringify(sessionAfter.json));
+
+  console.log("contact endpoint");
+  const contactOk = await request("/api/contact", {
+    method: "POST",
+    body: { name: "Smoke Tester", email: "smoke@example.com", subject: "Booking help", message: "Hello from smoke test" },
+  });
+  check("valid contact message accepted (201)", contactOk.status === 201, `got ${contactOk.status} ${JSON.stringify(contactOk.json)}`);
+  const contactBad = await request("/api/contact", {
+    method: "POST",
+    body: { name: "Smoke Tester", email: "not-an-email", message: "Hello" },
+  });
+  check("invalid contact message rejected (400)", contactBad.status === 400, `got ${contactBad.status}`);
 
   console.log("health");
   const health = await request("/api/health");

@@ -369,10 +369,10 @@ export function createPackageRoutes(db) {
         await db
           .collection("packages")
           .updateOne({ _id: pkg._id }, { $set: { isActive: false, updatedAt: new Date() } });
-        return res.json({ message: "Package deactivated because existing bookings reference it", deactivated: true });
+        return res.json({ message: "Package deactivated because existing bookings reference it.", deactivated: true });
       }
       await db.collection("packages").deleteOne({ _id: pkg._id });
-      return res.json({ message: "Package deleted", deactivated: false });
+      return res.json({ message: "Package deleted.", deactivated: false });
     } catch (err) {
       return next(err);
     }

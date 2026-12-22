@@ -1,6 +1,7 @@
-import { betterAuth } from "better-auth";
+import { APIError, betterAuth } from "better-auth";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { jwt } from "better-auth/plugins";
+import { ObjectId } from "mongodb";
 
 export function getAuthBaseURL() {
   const url = process.env.BETTER_AUTH_URL || `http://localhost:${process.env.PORT || 5000}`;
@@ -35,6 +36,24 @@ export function createAuth(db) {
     // No `client` passed to the adapter: standalone MongoDB (no transactions),
     // which also works against Atlas later.
     database: mongodbAdapter(db),
+    // Deactivated accounts (isActive === false) must not sign in at all —
+    // covers email/password and Google sign-in (both create a session here).
+    databaseHooks: {
+      session: {
+        create: {
+          before: async (session) => {
+            const userId = session?.userId;
+            if (!userId) return;
+            const or = [{ _id: userId }, { id: String(userId) }];
+            if (ObjectId.isValid(userId)) or.push({ _id: new ObjectId(userId) });
+            const user = await db.collection("user").findOne({ $or: or });
+            if (user && user.isActive === false) {
+              throw new APIError("FORBIDDEN", { message: "Account is deactivated" });
+            }
+          },
+        },
+      },
+    },
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
@@ -45,7 +64,7 @@ export function createAuth(db) {
     // ownership, so it is a trusted provider (docs/concepts/users-accounts).
     account: {
       accountLinking: {
-        enabled: true,
+        enabled: false,
         trustedProviders: ["google"],
       },
     },

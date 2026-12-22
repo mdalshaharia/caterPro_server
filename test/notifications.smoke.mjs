@@ -34,6 +34,11 @@ const fakeStripe = createServer((req, res) => {
   let body = "";
   req.on("data", (chunk) => { body += chunk; });
   req.on("end", () => {
+    if (req.method === "POST" && req.url === "/v1/checkout/sessions") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ id: "cs_test_repay_1", object: "checkout.session", url: "https://checkout.stripe.com/test-repay" }));
+      return;
+    }
     if (req.method === "POST" && req.url === "/v1/refunds") {
       refundCalls += 1;
       const params = new URLSearchParams(body);
@@ -187,6 +192,8 @@ try {
   check("customer notified payment_refunded", mine5.json?.notifications?.some((n) => n.type === "payment_refunded"), JSON.stringify(mine5.json?.notifications?.map((n) => n.type)));
   const reRefund = await request(`/api/admin/payments/${paidInsert.insertedId}/refund`, { method: "POST", token: adminToken });
   check("re-refunding refunded payment rejected (400)", reRefund.status === 400, `got ${reRefund.status}`);
+  const repay = await request(`/api/payments/initiate/${booking1.id}`, { method: "POST", token: customerToken });
+  check("refunded booking can be paid again (new checkout)", (repay.status === 200 || repay.status === 201) && Boolean(repay.json?.gatewayUrl), `got ${repay.status} ${JSON.stringify(repay.json)}`);
 
   console.log("booking reports (PRD Admin §F)");
   const reportOther = await request(`/api/bookings/${booking1.id}/report`, { method: "POST", token: customer2Token, body: { reason: "Not my booking" } });

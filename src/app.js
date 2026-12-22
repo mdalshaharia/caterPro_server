@@ -11,6 +11,7 @@ import { createStatsRoutes } from "./routes/stats.js";
 import { createReviewRoutes } from "./routes/reviews.js";
 import { createAiRoutes } from "./routes/ai.js";
 import { createNotificationRoutes } from "./routes/notifications.js";
+import { createContactRoutes } from "./routes/contact.js";
 
 export function createApp({ auth = null, db = null } = {}) {
   const app = express();
@@ -74,6 +75,7 @@ export function createApp({ auth = null, db = null } = {}) {
     app.use("/api", createReviewRoutes(db));
     app.use("/api", createAiRoutes(db));
     app.use("/api", createNotificationRoutes(db));
+    app.use("/api", createContactRoutes(db));
   }
 
   // Unknown API routes return JSON 404 (client handles page-level 404s).

@@ -139,6 +139,13 @@ export function createUserRoutes(db) {
           { _id: target._id },
           { $set: { isActive: result.data.isActive, updatedAt: new Date() } },
         );
+      if (result.data.isActive === false) {
+        // Revoke live sessions so deactivation takes effect immediately.
+        const targetId = target.id ?? String(target._id);
+        await db
+          .collection("session")
+          .deleteMany({ $or: [{ userId: targetId }, { userId: target._id }, { userId: String(target._id) }] });
+      }
       const updated = await db.collection("user").findOne({ _id: target._id });
       return res.json({ user: serializeUser(updated) });
     } catch (err) {

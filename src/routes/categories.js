@@ -88,7 +88,9 @@ export function createCategoryRoutes(db) {
 
   router.put("/categories/:id", ...adminOnly, async (req, res, next) => {
     try {
-      const result = categorySchema.partial().safeParse(req.body ?? {});
+      // Update also accepts isActive so deactivated categories can be re-activated.
+      const updateSchema = categorySchema.partial().extend({ isActive: z.boolean().optional() }).strict();
+      const result = updateSchema.safeParse(req.body ?? {});
       if (!result.success || Object.keys(result.data).length === 0) {
         return res.status(400).json({ message: "Invalid category data", errors: result.error?.issues });
       }

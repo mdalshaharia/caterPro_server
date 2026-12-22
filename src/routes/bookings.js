@@ -92,14 +92,17 @@ async function withCustomer(db, booking) {
   return serializeBooking(booking, { customer: userSummary(customer) });
 }
 
+// Server-side minimum lead time (matches the client date-picker rule):
+// event date must be at least 2 days from today (UTC date comparison).
 function isValidFutureDate(value) {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
   if (!match) return false;
   const date = new Date(`${match[1]}-${match[2]}-${match[3]}T00:00:00Z`);
   if (Number.isNaN(date.getTime())) return false;
-  const today = new Date();
-  const todayUtc = `${today.getUTCFullYear()}-${String(today.getUTCMonth() + 1).padStart(2, "0")}-${String(today.getUTCDate()).padStart(2, "0")}`;
-  return value.slice(0, 10) >= todayUtc;
+  const threshold = new Date();
+  threshold.setUTCDate(threshold.getUTCDate() + 2);
+  const thresholdUtc = `${threshold.getUTCFullYear()}-${String(threshold.getUTCMonth() + 1).padStart(2, "0")}-${String(threshold.getUTCDate()).padStart(2, "0")}`;
+  return value.slice(0, 10) >= thresholdUtc;
 }
 
 export function createBookingRoutes(db) {
@@ -119,7 +122,7 @@ export function createBookingRoutes(db) {
       const { packageId, eventType, eventDate, location, guests, specialInstructions } = result.data;
 
       if (!isValidFutureDate(eventDate)) {
-        return res.status(400).json({ message: "Event date must be today or in the future" });
+        return res.status(400).json({ message: "Event date must be at least 2 days from today" });
       }
 
       const pkg = await findPackageById(db, packageId);
