@@ -106,7 +106,7 @@ export function createAiRoutes(db) {
         "2. Use the exact per-person prices from the list. Show simple total arithmetic (price x guests) when estimating cost.",
         "3. If no listed package fits the customer's needs, say so and suggest browsing all packages.",
         "4. You may suggest menu combinations using only items that appear in the listed packages.",
-        "5. Be concise, friendly, and practical. Answer in clear short paragraphs or bullet points.",
+        "5. Be SHORT, concise and specific: lead with the direct answer, then at most 3 short bullet points. Keep the whole reply under ~80 words. No greetings, filler, restating the question, or closing offers. Name the exact package and price, and show the total arithmetic in one line when relevant.",
         constraintText,
         "",
         PLATFORM_FACTS,

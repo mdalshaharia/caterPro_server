@@ -15,6 +15,7 @@ function check(label, condition, extra = "") {
 
 let lastApiKeyHeader = null;
 let lastPrompt = "";
+let lastMaxTokens = null;
 const fakeGemini = createServer(async (req, res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
@@ -22,6 +23,7 @@ const fakeGemini = createServer(async (req, res) => {
   try { body = JSON.parse(Buffer.concat(chunks).toString()); } catch { /* ignore */ }
   lastApiKeyHeader = req.headers["x-goog-api-key"] ?? null;
   lastPrompt = body.systemInstruction?.parts?.map((p) => p.text).join("\n") ?? "";
+  lastMaxTokens = body.generationConfig?.maxOutputTokens ?? null;
   const userText = body.contents?.[body.contents.length - 1]?.parts?.map((p) => p.text).join(" ") ?? "";
   const nameMatch = /- "([^"]+)"/.exec(lastPrompt);
   const suggested = nameMatch ? nameMatch[1] : "none";
@@ -122,6 +124,7 @@ try {
   });
   check("faq chat works with history", faq.status === 200 && Boolean(faq.json?.reply), JSON.stringify(faq.json));
   check("system prompt contains platform payment facts", lastPrompt.includes("only AFTER") && lastPrompt.includes("Completed"), "");
+  check("short-reply instruction + token cap enforced", lastPrompt.includes("under ~80 words") && lastMaxTokens === 350, `maxTokens=${lastMaxTokens}`);
 
   console.log("unconfigured mode");
   delete process.env.GEMINI_API_KEY;

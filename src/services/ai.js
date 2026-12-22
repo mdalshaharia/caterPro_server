@@ -34,7 +34,7 @@ export async function generateChatReply({ systemInstruction, history = [], messa
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemInstruction }] },
       contents,
-      generationConfig: { temperature: 0.4, maxOutputTokens: 1024 },
+      generationConfig: { temperature: 0.4, maxOutputTokens: 350 },
     }),
     signal: AbortSignal.timeout(30_000),
   });
