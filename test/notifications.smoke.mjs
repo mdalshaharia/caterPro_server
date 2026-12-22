@@ -209,6 +209,8 @@ try {
   check("empty report reason rejected (400)", reportEmpty.status === 400, `got ${reportEmpty.status}`);
   const report = await request(`/api/bookings/${booking1.id}/report`, { method: "POST", token: customerToken, body: { reason: "Wrong menu served at my event" } });
   check("customer reports own booking", report.status === 200 && Boolean(report.json?.booking?.reportedAt) && report.json?.booking?.reportReason === "Wrong menu served at my event", JSON.stringify(report.json));
+  const adminMine = await request("/api/notifications/mine", { token: adminToken });
+  check("admin notified booking_reported", adminMine.json?.notifications?.some((n) => n.type === "booking_reported" && n.bookingId === booking1.id) && adminMine.json?.unreadCount >= 1, JSON.stringify(adminMine.json));
   const reportAgain = await request(`/api/bookings/${booking1.id}/report`, { method: "POST", token: customerToken, body: { reason: "Second report" } });
   check("duplicate report rejected (400)", reportAgain.status === 400, `got ${reportAgain.status}`);
   const reportedList = await request("/api/admin/bookings?reported=true", { token: adminToken });

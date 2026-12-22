@@ -19,6 +19,17 @@ export async function createNotification(db, { userId, type, title, body = null,
   return { id: String(insertedId), ...doc };
 }
 
+// Notify every admin account (e.g. a customer booking report needs moderation).
+export async function notifyAdmins(db, { type, title, body = null, bookingId = null }) {
+  if (!db) return;
+  const admins = await db.collection("user").find({ role: "admin" }).toArray();
+  await Promise.allSettled(
+    admins.map((admin) =>
+      createNotification(db, { userId: admin.id ?? String(admin._id), type, title, body, bookingId })
+    )
+  );
+}
+
 export function serializeNotification(notification) {
   return {
     id: String(notification._id),

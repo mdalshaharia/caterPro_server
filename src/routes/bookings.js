@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ObjectId } from "mongodb";
 import { verifyAuth, requireRole, findUserById } from "../middleware/auth.js";
 import { findPackageById } from "./packages.js";
-import { createNotification } from "../services/notify.js";
+import { createNotification, notifyAdmins } from "../services/notify.js";
 
 export const BOOKING_STATUSES = [
   "pending",
@@ -321,6 +321,17 @@ export function createBookingRoutes(db) {
           },
         },
       );
+      // Alert all admins so the report enters their moderation queue (best-effort).
+      try {
+        await notifyAdmins(db, {
+          type: "booking_reported",
+          title: "Booking reported by customer",
+          body: `${booking.packageName} on ${booking.eventDate}: "${result.data.reason.slice(0, 140)}"`,
+          bookingId: booking._id,
+        });
+      } catch (notifyErr) {
+        console.warn("Booking notification skipped:", notifyErr.message);
+      }
       const updated = await db.collection("bookings").findOne({ _id: booking._id });
       return res.json({ booking: serializeBooking(updated) });
     } catch (err) {
