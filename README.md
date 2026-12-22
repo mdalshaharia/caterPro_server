@@ -4,6 +4,19 @@ Express.js API for CaterPro (catering service management platform): BetterAuth a
 with JWT verification, role-based packages/bookings/payments, MongoDB aggregation stats,
 Stripe Checkout payments, and a Gemini-powered catering assistant.
 
+- **Live URL:** _not deployed yet — add the production server URL here after deployment (local dev: http://localhost:5000)_
+- **Client repo:** https://github.com/mdalshaharia/caterPro_client
+
+## Key features
+
+- BetterAuth email/password + Google auth; JWT verified via JWKS (`jose`), role-based middleware (Admin / Catering Manager / Customer), ownership checks on every resource
+- Categories & packages (embedded menus) with server-side search, category/price filters, price sorting, pagination
+- Booking lifecycle with server-calculated totals; managers accept/reject and progress events to completion
+- Stripe Checkout payments after completion only — server-verified via session retrieval + optional signed webhook; admin refunds, duplicate-payment protection
+- MongoDB aggregation analytics (monthly revenue, status distribution, popular packages, bookings per manager) for customer/manager/admin dashboards
+- In-app notifications (bell APIs for customers, managers, and admin report alerts); reviews on completed bookings
+- Gemini assistant endpoint grounded in live package data (key server-side only)
+
 ## Run locally
 
 ```bash
@@ -24,6 +37,7 @@ npm run test:bookings   # booking lifecycle      (26 checks)
 npm run test:payments   # Stripe flow            (17 checks, fake Stripe API)
 npm run test:stats      # stats + reviews + admin(21 checks)
 npm run test:ai         # AI assistant grounding (12 checks, fake Gemini)
+npm run test:notifications # bell notifications, refunds, booking reports
 ```
 
 ## Environment
@@ -40,7 +54,7 @@ npm run test:ai         # AI assistant grounding (12 checks, fake Gemini)
 | `STRIPE_SECRET_KEY` | for payments | Test (`sk_test_…`) or live key. Until set, payment initiation returns 503 |
 | `STRIPE_WEBHOOK_SECRET` | optional | Enables `POST /api/payments/webhook` (signed). Without it, payments finalize via success-return session retrieval |
 | `STRIPE_PUBLISH_KEY` / `STRIPE_API_BASE_URL` | optional | Publishable key (unused by hosted Checkout); API base override for tests/proxies, default `https://api.stripe.com` |
-| `GEMINI_API_KEY` / `GEMINI_MODEL` | for AI chat | Until set, `/api/ai/chat` returns 503. Default model `gemini-2.5-flash` |
+| `GEMINI_API_KEY` / `GEMINI_MODEL` | for AI chat | Until set, `/api/ai/chat` returns 503. Default model `gemini-3.5-flash-lite` |
 
 Never commit real values — `.env` is gitignored; only `.env.example` is tracked.
 
@@ -54,7 +68,9 @@ Never commit real values — `.env` is gitignored; only `.env.example` is tracke
 - Stats/reviews/AI: `/api/stats/customer|manager|admin`, `/api/reviews`, `/api/ai/chat`
 - Protected routes require `Authorization: Bearer <BetterAuth JWT>`; role checks run server-side.
 
-## Stack
+## Stack & npm packages
 
-Node ≥20, Express 5, better-auth, mongodb (native driver), jose (JWKS verification), zod, cors, dotenv.
-Dev only: mongodb-memory-server (tests).
+Node ≥20, Express 5, MongoDB (native driver).
+
+- **Dependencies:** express, better-auth (+ @better-auth/mongo-adapter), mongodb, jose (JWKS verification), zod, cors, dotenv
+- **Dev only:** mongodb-memory-server (tests)
