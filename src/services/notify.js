@@ -1,5 +1,7 @@
-// In-app notifications (PRD §Additional 4): booking accepted/rejected and
-// payment success/failure outcomes are recorded for the customer dashboard bell.
+// In-app notifications (PRD §Additional 4): booking lifecycle and payment
+// events are recorded for the relevant party's dashboard bell — customers get
+// confirmed/rejected/cancelled/payment outcomes, managers get new requests,
+// cancellations and payments received/refunded for their packages.
 // Best-effort by design — callers wrap in try/catch so a notification failure
 // never breaks the booking/payment flow that triggered it.
 export async function createNotification(db, { userId, type, title, body = null, bookingId = null }) {

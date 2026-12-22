@@ -276,6 +276,8 @@ try {
   const managerPayments = await request(`/api/manager/payments`, { token: managerToken });
   check("manager totalReceived = 110000 (60000+50000)", managerPayments.json?.totalReceived === 110000, JSON.stringify(managerPayments.json?.totalReceived));
   check("manager awaiting list includes unpaid completed booking3", managerPayments.json?.awaitingPayments?.some((b) => b.bookingId === booking3), JSON.stringify(managerPayments.json?.awaitingPayments));
+  const mgrNotifs = await request(`/api/notifications/mine?limit=50`, { token: managerToken });
+  check("manager notified payment_received + booking_requested", mgrNotifs.json?.notifications?.some((n) => n.type === "payment_received") && mgrNotifs.json?.notifications?.some((n) => n.type === "booking_requested"), JSON.stringify(mgrNotifs.json?.notifications?.map((n) => n.type)));
   const adminTx = await request(`/api/admin/transactions?status=paid`, { token: adminToken });
   check("admin sees 2 paid transactions, revenue 110000", adminTx.json?.payments?.length === 2 && adminTx.json?.totalRevenue === 110000, JSON.stringify(adminTx.json?.totalRevenue));
   const customerAdminTx = await request(`/api/admin/transactions`, { token: customerToken });

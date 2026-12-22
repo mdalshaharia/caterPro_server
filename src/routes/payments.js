@@ -120,16 +120,25 @@ async function finalizeFromStripeSession(db, payment, session) {
   await db
     .collection("bookings")
     .updateOne({ _id: payment.bookingId }, { $set: { paymentStatus: "paid", updatedAt: now } });
-  // Notify the customer that payment succeeded (best-effort).
+  // Notify both parties that payment succeeded (best-effort).
   try {
     const booking = await findBookingById(db, payment.bookingId);
-    await createNotification(db, {
-      userId: payment.customerId,
-      type: "payment_paid",
-      title: "Payment successful",
-      body: `Your payment of ${payment.amount} BDT for ${booking?.packageName ?? "your booking"} is confirmed. Thank you!`,
-      bookingId: payment.bookingId,
-    });
+    await Promise.allSettled([
+      createNotification(db, {
+        userId: payment.customerId,
+        type: "payment_paid",
+        title: "Payment successful",
+        body: `Your payment of ${payment.amount} BDT for ${booking?.packageName ?? "your booking"} is confirmed. Thank you!`,
+        bookingId: payment.bookingId,
+      }),
+      createNotification(db, {
+        userId: payment.managerId,
+        type: "payment_received",
+        title: "Payment received",
+        body: `${payment.amount} BDT received for ${booking?.packageName ?? "your booking"}.`,
+        bookingId: payment.bookingId,
+      }),
+    ]);
   } catch (notifyErr) {
     console.warn("Payment notification skipped:", notifyErr.message);
   }
@@ -492,13 +501,22 @@ export function createPaymentRoutes(db) {
         .updateOne({ _id: payment.bookingId }, { $set: { paymentStatus: "refunded", updatedAt: now } });
       try {
         const booking = await findBookingById(db, payment.bookingId);
-        await createNotification(db, {
-          userId: payment.customerId,
-          type: "payment_refunded",
-          title: "Payment refunded",
-          body: `Your payment of ${payment.amount} BDT for ${booking?.packageName ?? "your booking"} has been refunded.`,
-          bookingId: payment.bookingId,
-        });
+        await Promise.allSettled([
+          createNotification(db, {
+            userId: payment.customerId,
+            type: "payment_refunded",
+            title: "Payment refunded",
+            body: `Your payment of ${payment.amount} BDT for ${booking?.packageName ?? "your booking"} has been refunded.`,
+            bookingId: payment.bookingId,
+          }),
+          createNotification(db, {
+            userId: payment.managerId,
+            type: "payment_refunded",
+            title: "Payment refunded by CaterPro",
+            body: `${payment.amount} BDT for ${booking?.packageName ?? "your booking"} was refunded to the customer.`,
+            bookingId: payment.bookingId,
+          }),
+        ]);
       } catch (notifyErr) {
         console.warn("Refund notification skipped:", notifyErr.message);
       }

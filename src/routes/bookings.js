@@ -154,6 +154,18 @@ export function createBookingRoutes(db) {
       };
       const { insertedId } = await db.collection("bookings").insertOne(doc);
       const created = await db.collection("bookings").findOne({ _id: insertedId });
+      // Notify the package's manager of the new request (best-effort).
+      try {
+        await createNotification(db, {
+          userId: String(pkg.managerId),
+          type: "booking_requested",
+          title: "New booking request",
+          body: `${guests} guests · ${pkg.name} on ${eventDate.slice(0, 10)} at ${location}.`,
+          bookingId: insertedId,
+        });
+      } catch (notifyErr) {
+        console.warn("Booking notification skipped:", notifyErr.message);
+      }
       return res.status(201).json({ booking: serializeBooking(created) });
     } catch (err) {
       return next(err);
@@ -261,6 +273,18 @@ export function createBookingRoutes(db) {
       await db
         .collection("bookings")
         .updateOne({ _id: booking._id }, { $set: { status: "cancelled", updatedAt: new Date() } });
+      // Notify the manager that the customer withdrew the request (best-effort).
+      try {
+        await createNotification(db, {
+          userId: booking.managerId,
+          type: "booking_cancelled",
+          title: "Booking cancelled by customer",
+          body: `The customer cancelled their ${booking.packageName} request for ${booking.eventDate}.`,
+          bookingId: booking._id,
+        });
+      } catch (notifyErr) {
+        console.warn("Booking notification skipped:", notifyErr.message);
+      }
       const updated = await db.collection("bookings").findOne({ _id: booking._id });
       return res.json({ booking: serializeBooking(updated) });
     } catch (err) {
@@ -428,6 +452,17 @@ export function createBookingRoutes(db) {
           type: "booking_cancelled",
           title: "Booking cancelled by CaterPro",
           body: `Your ${booking.packageName} booking for ${booking.eventDate} was cancelled by the CaterPro team.`,
+          bookingId: booking._id,
+        });
+      } catch (notifyErr) {
+        console.warn("Booking notification skipped:", notifyErr.message);
+      }
+      try {
+        await createNotification(db, {
+          userId: booking.managerId,
+          type: "booking_cancelled",
+          title: "Booking cancelled by CaterPro",
+          body: `CaterPro cancelled the ${booking.packageName} booking for ${booking.eventDate}.`,
           bookingId: booking._id,
         });
       } catch (notifyErr) {

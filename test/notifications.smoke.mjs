@@ -114,6 +114,9 @@ try {
   console.log("accept notification");
   const booking1 = await makeBooking();
   check("booking1 created pending", booking1?.status === "pending", JSON.stringify(booking1));
+  const mgrMine1 = await request("/api/notifications/mine", { token: managerToken });
+  const requestedNotif = mgrMine1.json?.notifications?.find((n) => n.type === "booking_requested");
+  check("manager notified booking_requested (unread=1)", mgrMine1.json?.unreadCount === 1 && requestedNotif?.bookingId === booking1.id, JSON.stringify(mgrMine1.json));
   const accepted = await request(`/api/bookings/${booking1.id}/accept`, { method: "PATCH", token: managerToken });
   check("manager accepts booking1", accepted.status === 200 && accepted.json?.booking?.status === "confirmed", JSON.stringify(accepted.json));
 
@@ -160,6 +163,8 @@ try {
   check("re-cancelling cancelled booking rejected (400)", recancel.status === 400, `got ${recancel.status}`);
   const mine4 = await request("/api/notifications/mine", { token: customerToken });
   check("customer notified booking_cancelled", mine4.json?.notifications?.some((n) => n.type === "booking_cancelled" && n.bookingId === booking3.id), JSON.stringify(mine4.json));
+  const mgrMine2 = await request("/api/notifications/mine?limit=50", { token: managerToken });
+  check("manager notified booking_cancelled (admin cancel)", mgrMine2.json?.notifications?.some((n) => n.type === "booking_cancelled" && n.bookingId === booking3.id), JSON.stringify(mgrMine2.json?.notifications?.map((n) => n.type)));
   const cancelCompleted = await request(`/api/admin/bookings/${booking1.id}/cancel`, { method: "PATCH", token: adminToken });
   check("admin cannot cancel completed booking (400)", cancelCompleted.status === 400, `got ${cancelCompleted.status}`);
 
@@ -190,6 +195,8 @@ try {
   check("booking paymentStatus refunded after refund", bookingAfterRefund.json?.booking?.paymentStatus === "refunded", JSON.stringify(bookingAfterRefund.json?.booking));
   const mine5 = await request("/api/notifications/mine", { token: customerToken });
   check("customer notified payment_refunded", mine5.json?.notifications?.some((n) => n.type === "payment_refunded"), JSON.stringify(mine5.json?.notifications?.map((n) => n.type)));
+  const mgrMine3 = await request("/api/notifications/mine?limit=50", { token: managerToken });
+  check("manager notified payment_refunded", mgrMine3.json?.notifications?.some((n) => n.type === "payment_refunded" && n.bookingId === booking1.id), JSON.stringify(mgrMine3.json?.notifications?.map((n) => n.type)));
   const reRefund = await request(`/api/admin/payments/${paidInsert.insertedId}/refund`, { method: "POST", token: adminToken });
   check("re-refunding refunded payment rejected (400)", reRefund.status === 400, `got ${reRefund.status}`);
   const repay = await request(`/api/payments/initiate/${booking1.id}`, { method: "POST", token: customerToken });
