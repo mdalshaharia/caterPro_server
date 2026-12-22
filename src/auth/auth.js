@@ -28,10 +28,16 @@ export function createAuth(db) {
   const googleConfigured = Boolean(
     process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET,
   );
+  // No fallback: signing tokens with a known default secret would let anyone
+  // forge valid JWTs, so refuse to start without a real secret.
+  const secret = process.env.BETTER_AUTH_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error("BETTER_AUTH_SECRET must be set to at least 32 characters");
+  }
 
   return betterAuth({
     baseURL: getAuthBaseURL(),
-    secret: process.env.BETTER_AUTH_SECRET || "dev-only-change-me-secret-32chars!!",
+    secret,
     trustedOrigins: trustedOrigins(),
     // No `client` passed to the adapter: standalone MongoDB (no transactions),
     // which also works against Atlas later.
@@ -64,7 +70,7 @@ export function createAuth(db) {
     // ownership, so it is a trusted provider (docs/concepts/users-accounts).
     account: {
       accountLinking: {
-        enabled: false,
+        enabled: true,
         trustedProviders: ["google"],
       },
     },
