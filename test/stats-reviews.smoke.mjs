@@ -133,6 +133,11 @@ try {
     adminStats.json?.totalCustomers === 2 && adminStats.json?.totalManagers === 1 && adminStats.json?.totalPackages === 2 &&
     adminStats.json?.totalBookings === 5 && adminStats.json?.totalCompletedEvents === 3 && adminStats.json?.totalRevenueReceived === 100000,
     JSON.stringify(adminStats.json));
+  check("bookings by manager: sole manager has all 5 bookings",
+    adminStats.json?.bookingsByManager?.length === 1 &&
+    adminStats.json?.bookingsByManager?.[0]?.managerId === String(managerId) &&
+    adminStats.json?.bookingsByManager?.[0]?.bookings === 5,
+    JSON.stringify(adminStats.json?.bookingsByManager));
 
   console.log("admin packages management");
   const delReferenced = await request(`/api/packages/${pkgB}`, { method: "DELETE", token: managerToken });

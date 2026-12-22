@@ -364,18 +364,23 @@ export function createPaymentRoutes(db) {
   // Manager: own payments + revenue/awaiting totals.
   router.get("/manager/payments", ...managerOnly, async (req, res, next) => {
     try {
-      const payments = await db
-        .collection("payments")
-        .find({ managerId: req.userId })
-        .sort({ createdAt: -1 })
-        .toArray();
-      const awaiting = await db
-        .collection("bookings")
-        .find({ managerId: req.userId, status: "completed", paymentStatus: { $ne: "paid" } })
-        .toArray();
-      const totalReceived = payments
-        .filter((p) => p.status === "paid")
-        .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+      const awaitingMatch = { managerId: req.userId, status: "completed", paymentStatus: { $ne: "paid" } };
+      const [payments, awaiting, receivedRows, awaitingRows] = await Promise.all([
+        db.collection("payments").find({ managerId: req.userId }).sort({ createdAt: -1 }).toArray(),
+        db.collection("bookings").find(awaitingMatch).toArray(),
+        db
+          .collection("payments")
+          .aggregate([
+            { $match: { managerId: req.userId, status: "paid" } },
+            { $group: { _id: null, total: { $sum: "$amount" } } },
+          ])
+          .toArray(),
+        db
+          .collection("bookings")
+          .aggregate([{ $match: awaitingMatch }, { $group: { _id: null, total: { $sum: "$totalAmount" } } }])
+          .toArray(),
+      ]);
+      const totalReceived = receivedRows[0]?.total ?? 0;
       const enriched = await Promise.all(payments.map((p) => enrich(db, p)));
       return res.json({
         payments: enriched,
@@ -387,7 +392,7 @@ export function createPaymentRoutes(db) {
           totalAmount: b.totalAmount,
           paymentStatus: b.paymentStatus ?? "pending",
         })),
-        totalAwaiting: awaiting.reduce((sum, b) => sum + Number(b.totalAmount || 0), 0),
+        totalAwaiting: awaitingRows[0]?.total ?? 0,
       });
     } catch (err) {
       return next(err);
@@ -404,9 +409,17 @@ export function createPaymentRoutes(db) {
         }
         filter.status = req.query.status;
       }
-      const payments = await db.collection("payments").find(filter).sort({ createdAt: -1 }).toArray();
-      const allPaid = await db.collection("payments").find({ status: "paid" }).toArray();
-      const totalRevenue = allPaid.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+      const [payments, revenueRows] = await Promise.all([
+        db.collection("payments").find(filter).sort({ createdAt: -1 }).toArray(),
+        db
+          .collection("payments")
+          .aggregate([
+            { $match: { status: "paid" } },
+            { $group: { _id: null, total: { $sum: "$amount" } } },
+          ])
+          .toArray(),
+      ]);
+      const totalRevenue = revenueRows[0]?.total ?? 0;
       const enriched = await Promise.all(payments.map((p) => enrich(db, p)));
       return res.json({ payments: enriched, totalRevenue, total: enriched.length });
     } catch (err) {
@@ -417,11 +430,14 @@ export function createPaymentRoutes(db) {
   // Admin: completed bookings still awaiting customer payment (PRD Admin §G).
   router.get("/admin/awaiting-payments", ...adminOnly, async (req, res, next) => {
     try {
-      const bookings = await db
-        .collection("bookings")
-        .find({ status: "completed", paymentStatus: { $in: ["pending", "failed", "refunded"] } })
-        .sort({ eventDate: 1 })
-        .toArray();
+      const awaitingMatch = { status: "completed", paymentStatus: { $in: ["pending", "failed", "refunded"] } };
+      const [bookings, totalRows] = await Promise.all([
+        db.collection("bookings").find(awaitingMatch).sort({ eventDate: 1 }).toArray(),
+        db
+          .collection("bookings")
+          .aggregate([{ $match: awaitingMatch }, { $group: { _id: null, total: { $sum: "$totalAmount" } } }])
+          .toArray(),
+      ]);
       const enriched = await Promise.all(
         bookings.map(async (b) => {
           const customer = await findUserById(db, b.customerId);
@@ -442,7 +458,7 @@ export function createPaymentRoutes(db) {
           };
         }),
       );
-      const totalAwaiting = enriched.reduce((sum, b) => sum + Number(b.totalAmount || 0), 0);
+      const totalAwaiting = totalRows[0]?.total ?? 0;
       return res.json({ bookings: enriched, count: enriched.length, totalAwaiting });
     } catch (err) {
       return next(err);

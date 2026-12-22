@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { verifyAuth, requireRole } from "../middleware/auth.js";
+import { verifyAuth, requireRole, findUserById } from "../middleware/auth.js";
 import { serializeBooking } from "./bookings.js";
 
 const ACTIVE_EVENT_STATUSES = ["confirmed", "preparation", "in_progress"];
@@ -56,6 +56,31 @@ async function popularPackages(db, match = {}, limit = 5) {
     ])
     .toArray();
   return rows;
+}
+
+// Total bookings per catering manager (Admin view). Counts come from a
+// $group pipeline; user docs are then loaded via findUserById because
+// BetterAuth may store user ids as strings or ObjectIds (same variance
+// findUserById already handles elsewhere).
+async function bookingsByManager(db) {
+  const rows = await db
+    .collection("bookings")
+    .aggregate([
+      { $group: { _id: "$managerId", bookings: { $sum: 1 } } },
+      { $sort: { bookings: -1 } },
+    ])
+    .toArray();
+  return Promise.all(
+    rows.map(async (row) => {
+      const manager = await findUserById(db, row._id);
+      return {
+        managerId: row._id == null ? null : String(row._id),
+        managerName: manager?.name ?? null,
+        businessName: manager?.businessName ?? null,
+        bookings: row.bookings,
+      };
+    })
+  );
 }
 
 export function createStatsRoutes(db) {
@@ -142,10 +167,11 @@ export function createStatsRoutes(db) {
             .aggregate([{ $match: { status: "paid" } }, { $group: { _id: null, total: { $sum: "$amount" } } }])
             .toArray(),
         ]);
-      const [monthly, distribution, popular] = await Promise.all([
+      const [monthly, distribution, popular, byManager] = await Promise.all([
         monthlyRevenue(db),
         statusDistribution(db),
         popularPackages(db),
+        bookingsByManager(db),
       ]);
       return res.json({
         totalCustomers,
@@ -157,6 +183,7 @@ export function createStatsRoutes(db) {
         monthlyRevenue: monthly,
         statusDistribution: distribution,
         popularPackages: popular,
+        bookingsByManager: byManager,
       });
     } catch (err) {
       return next(err);
