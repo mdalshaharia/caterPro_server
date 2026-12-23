@@ -84,6 +84,9 @@ export function createAuth(db) {
       accountLinking: {
         enabled: true,
         trustedProviders: ["google"],
+        // Local email/password sign-ups are unverified (no email verification
+        // flow), so the default true would reject linking them to Google.
+        requireLocalEmailVerified: false,
       },
     },
     socialProviders: googleConfigured
