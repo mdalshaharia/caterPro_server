@@ -62,6 +62,10 @@ export function createApp({ auth = null, db = null } = {}) {
   // Payment gateway callbacks arrive as form-encoded POSTs.
   app.use(express.urlencoded({ extended: false }));
 
+  app.get("/", (_req, res) => {
+    res.json({ status: "ok", message: "CaterPro server is running" });
+  });
+
   app.use("/api/health", healthRoutes);
   if (auth && db) {
     app.use("/api", createUserRoutes(db));
