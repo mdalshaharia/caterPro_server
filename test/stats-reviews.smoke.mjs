@@ -123,6 +123,10 @@ try {
   check("manager revenue 100000 + 2 transactions", mgrStats.json?.totalRevenue === 100000 && mgrStats.json?.successfulTransactions === 2, JSON.stringify(mgrStats.json));
   const monthlyTotal = (mgrStats.json?.monthlyRevenue ?? []).reduce((s, r) => s + r.revenue, 0);
   check("monthly revenue aggregation sums to 100000 across months", monthlyTotal === 100000 && (mgrStats.json?.monthlyRevenue?.length ?? 0) >= 2, JSON.stringify(mgrStats.json?.monthlyRevenue));
+  const mSeries = mgrStats.json?.monthlyRevenue ?? [];
+  const mTxTotal = mSeries.reduce((s, r) => s + r.transactions, 0);
+  const sortedAsc = mSeries.every((r, i) => i === 0 || mSeries[i - 1].month < r.month);
+  check("monthly revenue zero-filled trailing 6 months (sorted, txns preserved)", mSeries.length === 6 && sortedAsc && mTxTotal === 2 && mSeries.some((r) => r.revenue === 0), JSON.stringify(mSeries));
   const dist = Object.fromEntries((mgrStats.json?.statusDistribution ?? []).map((d) => [d.status, d.count]));
   check("status distribution correct", dist.completed === 3 && dist.pending === 1 && dist.confirmed === 1, JSON.stringify(dist));
   check("popular packages: Alpha (3 bookings) first", mgrStats.json?.popularPackages?.[0]?.packageName === "Package Alpha" && mgrStats.json?.popularPackages?.[0]?.bookings === 3, JSON.stringify(mgrStats.json?.popularPackages));

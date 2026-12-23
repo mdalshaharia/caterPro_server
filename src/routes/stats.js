@@ -19,7 +19,17 @@ async function monthlyRevenue(db, match = {}) {
       { $sort: { _id: 1 } },
     ])
     .toArray();
-  return rows.map((row) => ({ month: row._id, revenue: row.revenue, transactions: row.transactions }));
+  const byMonth = new Map(rows.map((row) => [row._id, { month: row._id, revenue: row.revenue, transactions: row.transactions }]));
+  // Zero-fill a trailing 6-month window (UTC, matching $dateToString) so the
+  // chart always has context bars instead of one full-width bar / gaps.
+  const now = new Date();
+  const months = [];
+  for (let i = 5; i >= 0; i -= 1) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+    const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+    months.push(byMonth.get(key) ?? { month: key, revenue: 0, transactions: 0 });
+  }
+  return months;
 }
 
 async function statusDistribution(db, match = {}) {
