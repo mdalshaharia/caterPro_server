@@ -1,23 +1,49 @@
-// Vercel serverless entry point.
-//
-// Vercel does not run long-running servers — it invokes this file as a
-// function per request. src/index.js (used locally / on long-running hosts)
-// listens on a port; here we export the same Express app instead. All routes,
-// middleware and env handling are identical (see src/app.js).
 import "dotenv/config";
 import { connectDB } from "../src/config/db.js";
 import { createAuth } from "../src/auth/auth.js";
 import { createApp } from "../src/app.js";
 
-// connectDB caches its client/db at module scope, so this runs once per
-// warm function instance (cold starts reconnect, as on any serverless host).
-let db = null;
-try {
-  db = await connectDB();
-} catch (err) {
-  console.error("Failed to connect to MongoDB:", err.message);
+let appPromise = null;
+
+async function initApp() {
+  let db = null;
+  let auth = null;
+
+  try {
+    db = await connectDB();
+  } catch (err) {
+    console.error("Failed to connect to MongoDB:", err.message);
+  }
+
+  if (db) {
+    try {
+      auth = createAuth(db);
+    } catch (err) {
+      console.error("Auth disabled:", err.message);
+    }
+  } else {
+    console.warn("Auth disabled: no database connection. Check MONGODB_URI.");
+  }
+
+  return createApp({ auth, db });
 }
 
-const auth = db ? createAuth(db) : null;
+function getApp() {
+  if (!appPromise) {
+    appPromise = initApp().catch((err) => {
+      appPromise = null;
+      throw err;
+    });
+  }
+  return appPromise;
+}
 
-export default createApp({ auth, db });
+export default async function handler(req, res) {
+  try {
+    const app = await getApp();
+    return app(req, res);
+  } catch (err) {
+    console.error("Server failed to initialize:", err);
+    res.status(500).json({ message: "Server failed to initialize" });
+  }
+}

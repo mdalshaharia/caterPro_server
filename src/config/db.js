@@ -10,12 +10,24 @@ export async function connectDB() {
     console.warn("MONGODB_URI is not set — database connection skipped.");
     return null;
   }
-  client = new MongoClient(uri);
-  await client.connect();
-  db = client.db();
-  await createIndexes(db);
-  console.log("Connected to MongoDB");
-  return db;
+  const nextClient = new MongoClient(uri, {
+    // Fail fast on unreachable clusters (e.g. Atlas IP allowlist) instead of
+    // hanging serverless invocations for the 30s driver default.
+    serverSelectionTimeoutMS: 5000,
+    maxPoolSize: 5,
+  });
+  try {
+    await nextClient.connect();
+    const nextDb = nextClient.db();
+    await createIndexes(nextDb);
+    client = nextClient;
+    db = nextDb;
+    console.log("Connected to MongoDB");
+    return db;
+  } catch (err) {
+    await nextClient.close().catch(() => {});
+    throw err;
+  }
 }
 
 // Index creation is best-effort: a single conflicting index (e.g. pre-existing
