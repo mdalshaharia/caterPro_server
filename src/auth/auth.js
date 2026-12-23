@@ -35,10 +35,22 @@ export function createAuth(db) {
     throw new Error("BETTER_AUTH_SECRET must be set to at least 32 characters");
   }
 
+  const baseURL = getAuthBaseURL();
+  const isHttps = baseURL.startsWith("https://");
+
   return betterAuth({
-    baseURL: getAuthBaseURL(),
+    baseURL,
     secret,
     trustedOrigins: trustedOrigins(),
+    // The client and API are deployed on different origins (e.g. two
+    // *.vercel.app domains), which browsers treat as cross-site. Lax cookies
+    // are dropped on cross-site fetches, so sessions and the Google OAuth
+    // state cookie never persist. None+Secure allows them over HTTPS.
+    advanced: {
+      defaultCookieAttributes: isHttps
+        ? { sameSite: "none", secure: true }
+        : { sameSite: "lax", secure: false },
+    },
     // No `client` passed to the adapter: standalone MongoDB (no transactions),
     // which also works against Atlas later.
     database: mongodbAdapter(db),
