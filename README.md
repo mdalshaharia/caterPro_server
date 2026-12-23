@@ -58,6 +58,17 @@ npm run test:notifications # bell notifications, refunds, booking reports
 
 Never commit real values — `.env` is gitignored; only `.env.example` is tracked.
 
+## Deploying on Vercel
+
+Vercel runs the API as a serverless function: `api/index.js` exports the same Express app (see `src/index.js` for local/long-running hosts), and `vercel.json` rewrites all paths to it.
+
+1. Import this repo in Vercel (root directory = repo root, framework preset **Other**, no build command needed).
+2. Set env vars in the Vercel project settings (same keys as `.env.example`): `MONGODB_URI`, `BETTER_AUTH_SECRET` (32+ chars), `BETTER_AUTH_URL=https://<your-server-domain>`, `CLIENT_URLS=https://<your-client-domain>`, `NODE_ENV=production`, plus optional `GOOGLE_*`, `STRIPE_*` (live keys + webhook secret), `GEMINI_*`.
+3. MongoDB Atlas → Network Access: allow `0.0.0.0/0` (Vercel egress IPs are dynamic, otherwise connections time out).
+4. Google sign-in (optional): add redirect URI `https://<your-server-domain>/api/auth/callback/google` in Google Console.
+5. Stripe webhook (optional): endpoint `https://<your-server-domain>/api/payments/webhook`.
+6. Seed the admin: run `npm run seed:admin` with production `MONGODB_URI` + `ADMIN_*` values. Verify `https://<your-server-domain>/api/health` returns `db: connected`.
+
 ## API summary
 
 - Auth: `/api/auth/*` (BetterAuth: email/password, Google, JWT via `/api/auth/token` + `/jwks`)
